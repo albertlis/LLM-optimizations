@@ -6,6 +6,42 @@
 
 ---
 
+## 🏁 Final results & recommended setup
+
+Measured on a laptop RTX 4060 8 GB, 32 GB RAM, Qwen4-35B-A3B UD-Q4_K_M (32.8 GiB, larger than RAM, so memory-mapped). Mostly single runs: differences under about 10 % are noise, and the same config moved by up to 30 % between server starts. Full tables, flags that did not help, theory vs measurement, gotchas and the unverified list: [docs/rtx4060-laptop-qwen4-35b-results.md](docs/rtx4060-laptop-qwen4-35b-results.md).
+
+### (a) This workload: structured JSON extraction
+
+About 2.2k-token prompts, about 140-token outputs, 48 requests, concurrency 1. Gate used: field agreement at least 97.48 % and JSON valid at least 95 %, against a hand-checked gold set of 24 offers.
+
+**With `response_format` (json_schema grammar). Best: R-tail1.**
+```
+rustingstrata-windows-x86_64.exe --gpu --model <model.gguf> --ctx 4096 --think false --no-webui --kv q4 --threads 8 --vram-margin 512 --fast-cpu --tail-skip 1
+```
+807 offers/h at first run (later runs of the same command: 789.5 and 612.4), field agreement 98.11 %, JSON valid 100 %. Passes gate. Grammar disables speculative decoding in the request path, so spec flags gave no gain here.
+
+**Without `response_format` (free generation, client-side JSON validation + one retry).**
+- `--tail-skip 1 --spec-type ngram-mod` (N-tail1-ngram): 932.81 offers/h (CSV value 932.81; report value 892.9, sources conflict, see the doc), field 96.97 %, JSON valid 97.9 %. Single run. **Below the strict field gate (97.48 %), but see retry cost below: fastest option if ~97 % field agreement is acceptable.** Field agreement 96.97 % is identical to N-base (no spec, no grammar). Speculative decoding verifies drafts against the target model, so it does not change the output; the drop vs grammar runs (98.11 %) comes from free-form generation without json_schema, not from ngram-mod. The ~1.5 pp gap to suffix (98.48 %) is a few fields on the gold set, single run, likely noise. A client-side retry only fixes invalid JSON (97.9 % valid), not wrong field values, so it will not lift field agreement. Choice: tail-skip 1 + ngram-mod (N-tail1-ngram) = fastest (932.81 offers/h, CSV) if ~97 % field agreement is acceptable; suffix = 864 offers/h, 98.48 % field, 100 % valid JSON. Retry cost: 932.81 offers/h is measured without retries. Pessimistically counting every retry as a full extra request: 2.1 % invalid -> 932.81/1.021 ≈ 914 offers/h; even 4 % -> ≈ 897 offers/h. Both still faster than suffix (864.17), so N-tail1-ngram + client-side JSON validation with 1 retry is the fastest option when ~97 % field agreement is acceptable.
+  ```
+  rustingstrata-windows-x86_64.exe --gpu --model <model.gguf> --ctx 4096 --think false --no-webui --kv q4 --threads 8 --vram-margin 512 --fast-cpu --tail-skip 1 --spec-type ngram-mod
+  ```
+- `--spec-type suffix`: 864 offers/h (CSV value 864.17; report value 804.2), field 98.48 %, JSON valid 100 %. Passes gate. The flags of this row are not recorded in the source; the command assumes the same base flags as above (UNVERIFIED).
+  ```
+  rustingstrata-windows-x86_64.exe --gpu --model <model.gguf> --ctx 4096 --think false --no-webui --kv q4 --threads 8 --vram-margin 512 --fast-cpu --tail-skip 1 --spec-type suffix
+  ```
+
+### (b) General recommended setup: RTX 4060 8 GB, 32 GB RAM
+
+- Engine: RustingStrata 1.6.1, CUDA (`--gpu`). Vulkan measured slower than CUDA: 38.4 vs 51.7 tok/s decode -> use CUDA.
+- Flags: `--kv q4 --vram-margin 512 --threads 8 --fast-cpu --tail-skip 1`. `--tail-skip 1` gave a gain in every paired run (+6 % to +34 %); mechanism UNVERIFIED.
+- No MTP and no DFlash draft model: flat or REJECTED_RAM here.
+- Keep free system RAM above 2 GB before a long run; close other apps. At 31 MiB free, one request took 1249 s (decode 1.5 tok/s).
+- Measure several server starts. Identical args landed in a slow mode (34.9 to 39.6 tok/s) or a fast mode (47.4 to 49.4 tok/s) depending on the start.
+- Launch the server outside a BelowNormal parent. Claude Code starts at BelowNormal and its children inherit it; forcing High after start did not remove the slow mode. Recommended, not tested: `start /high /affinity FF`.
+- Optional, not default: 7 experts (`expert_used_count` 7). Perplexity +1.8 % vs base; decode +3.5 % / +10.4 % / +1.0 % at 512 / 4096 / 16384 context (single runs, within noise).
+
+---
+
 ## 🟢 TIER 1: HARDWARE BUS, OS, CPU & DRIVER TUNING (Universal, All Engines)
 
 ### 1.1 Disable CUDA System Memory Fallback (PCIe Thrashing Prevention)
