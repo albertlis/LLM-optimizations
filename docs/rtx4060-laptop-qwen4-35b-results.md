@@ -5,9 +5,9 @@ Almost every number comes from a single run. The same configuration moved by up 
 
 ## TL;DR
 
-- **Recommended: `--tail-skip 2` with free generation (`--spec-type ngram-mod`).** Tail-skip sweep, 2026-12-08: 943.2 offers/h median over 3 runs (all within 0.8 %), field agreement 97.35 %, 100 % valid JSON. Still below the 97.48 % gate. Tail-skip 6 had the best field agreement (97.73 %) but spread 883.9 to 955.3 offers/h.
-- **Schema-constrained JSON:** `--tail-skip 1` gave the best result that passed the quality gate: 807.5 offers/h on its first run. Later runs of the same command gave 789.5 and 612.4, so the spread is wide.
-- **Free generation is faster, but less accurate:** `--tail-skip 1` plus `--spec-type ngram-mod` reached 932.81 offers/h (CSV value; the report says 892.9, see Open questions). Field agreement was 96.97 %, below the 97.48 % gate.
+- **Ranking by decode tok/s (median), free generation:** `--tail-skip 1` + `--spec-type ngram-mod` 75.8 (zakres 75.8–78.9) (2 runs) > `--tail-skip 2` + ngram-mod 71.0 (zakres 71.0–71.02) (3 runs) > `--tail-skip 6` + ngram-mod 67.9 (zakres 63.4–67.9) (2 runs) > `--tail-skip 4` + ngram-mod 66.9 (zakres 66.9–67.0) (2 runs). Field-agreement gate 97.48 %: tail-skip 1 (96.97 %) and tail-skip 2 (97.35 %) fail; tail-skip 6 (97.73 %) passes, with the widest spread (offers/h 883.9 to 955.3, poglądowo).
+- **Schema-constrained JSON (`response_format`), decode tok/s median:** `--tail-skip 1` 53.92 (3 runs, 37.66 to 57.89), field 98.11 %, passes gate. Baseline 44.29 (4 runs, 34.55 to 49.47). Spread is wide. Offers/h (poglądowo): 807.5 first run, then 789.5 and 612.4. `--tail-skip 2` was not measured under `response_format`.
+- **Free generation, single run:** `--tail-skip 1` plus `--spec-type ngram-mod` decode 69.50 tok/s (run listed at 892.9 offers/h in the report). Field agreement 96.97 %, below the 97.48 % gate. Offers/h (poglądowo): 932.81 (CSV value; report says 892.9, see Open questions).
 - **Speculative decoding is off under a JSON schema.** Grammar constraints disable it in the request path, so speculative flags gave no gain with `response_format`.
 - **Keep at least 2 GB of free RAM.** Free RAM is the gate that matters here. One run that fell to 31 MiB free took 1249 s for a single request.
 
@@ -16,8 +16,11 @@ Almost every number comes from a single run. The same configuration moved by up 
 For structured JSON extraction with `response_format` (json_schema grammar):
 
 ```bash
-rustingstrata-windows-x86_64.exe --gpu --model <model.gguf> --ctx 4096 --think false --no-webui --kv q4 --threads 8 --vram-margin 512 --fast-cpu --tail-skip 2
+rustingstrata-windows-x86_64.exe --gpu --model <model.gguf> --ctx 4096 --think false --no-webui --kv q4 --threads 8 --vram-margin 512 --fast-cpu --tail-skip 1
 ```
+
+> [!NOTE]
+> Fastest decode under `response_format`: tail-skip 1 (R-tail1), field agreement 98.11 %, above the 97.48 % gate. No `--spec-type ngram-mod` here: speculative decoding does not run under `response_format` (Gotcha 1). For free generation, tail-skip 1 + ngram-mod decodes fastest (75.8 tok/s med), but field agreement is 96.97 %, below the gate.
 
 | Flag | Why |
 |---|---|
@@ -30,9 +33,9 @@ rustingstrata-windows-x86_64.exe --gpu --model <model.gguf> --ctx 4096 --think f
 | `--threads 8` | Used in every winning run. |
 | `--vram-margin 512` | Used in every winning run. Margins of 1500 and 2500 were 2 % to 5 % slower in reruns (see What did not help). |
 | `--fast-cpu` | Used in every winning run. Not tested on its own. |
-| `--tail-skip 2` | Most stable setting in the tail-skip sweep (Playbook follow-ups table): 943.2 offers/h median, 3 runs within 0.8 %, 100 % valid JSON. Measured without `response_format` only. `--tail-skip 1` gave a gain in every paired run, from +6 % to +34 % (Gotcha 8). Mechanism unverified. |
+| `--tail-skip 1` + `--spec-type ngram-mod` | Free-generation decode median 75.8 tok/s (zakres 75.8–78.9), JSON valid 97.9 %, field agreement 96.97 %: **fails the 97.48 % gate**. Offers/h (poglądowo): 898.5 median (runs 848.76, 948.22). Measured without `response_format` only; ngram-mod is inert under grammar (Gotcha 1). Under `response_format`, `--tail-skip 1` alone measured field 98.11 %, passing the gate (Results). `--tail-skip 1` gave a gain in every paired run, from +6 % to +34 % (Gotcha 8). Mechanism unverified. |
 
-For free generation (no `response_format`), add `--spec-type ngram-mod`. The fastest measured setup is `--tail-skip 2 --spec-type ngram-mod`: 943.2 offers/h median, field agreement 97.35 %, below the strict gate of 97.48 %. Use it only if about 97 % field agreement is acceptable, with client-side JSON validation.
+For free generation (no `response_format`), add `--spec-type ngram-mod`. By decode tok/s median, the fastest free-generation setup is `--tail-skip 1 --spec-type ngram-mod` (75.8, zakres 75.8–78.9), but its field agreement (96.97 %) is below the strict gate of 97.48 %. The fastest setup that passes the gate is `--tail-skip 6 --spec-type ngram-mod` (67.9 decode median, zakres 63.4–67.9, 97.73 %). The recipe above now shows `--tail-skip 1 --spec-type ngram-mod` (user decision); its free-generation field agreement (96.97 %) also fails the gate. Use free generation only if about 97 % field agreement is acceptable, with client-side JSON validation.
 
 Before a long run:
 
@@ -57,26 +60,30 @@ Status labels used in the tables:
 
 Workload: structured JSON extraction from short marketplace listings, about 2.2k-token prompts, about 140-token outputs, 48 requests, concurrency 1. Quality is field agreement with a hand-checked gold set of 24 offers. Gate: field agreement at least 97.48 % and JSON valid at least 95 %. Exact match against the baseline is recorded for information only.
 
-| Setup | Offers/h | Field agreement | Valid JSON | Status |
-|---|---:|---:|---:|---|
-| Baseline (4 runs) | 577.9 to 735.8 | 98.48 % | 100 % | Suspect |
-| Tail-skip 1 (3 runs) | **807.5** first run; 789.5 and 612.4 later | 98.11 % | 100 % | Clean / suspect |
-| Expert count 7 | 744.3 | 98.48 % | 100 % | Clean |
-| Six speculative variants | 706.9 to 731.3 | 97.73 to 98.11 % | 100 % | Suspect or rejected (low RAM) |
+| Setup | Decode tok/s med (range) | Decode p10 | Prefill tok/s med | Field agreement | Valid JSON | Status | Offers/h (poglądowo) |
+|---|---:|---:|---:|---:|---:|---|---:|
+| Tail-skip 1 (3 runs) | **53.92** (37.66 to 57.89) | brak pomiaru | brak pomiaru | 98.11 % | 100 % | Clean / suspect | **807.5** first run; 789.5 and 612.4 later |
+| Expert count 7 (1 run) | 50.41 | brak pomiaru | brak pomiaru | 98.48 % | 100 % | Clean | 744.3 |
+| Six speculative variants (6 runs, flat) | 48.90 (48.70 to 49.22) | brak pomiaru | brak pomiaru | 97.73 to 98.11 % | 100 % | Suspect or rejected (low RAM) | 706.9 to 731.3 |
+| Baseline (4 runs) | 44.29 (34.55 to 49.47) | brak pomiaru | brak pomiaru | 98.48 % | 100 % | Suspect | 577.9 to 735.8 |
+
+Decode per run from REPORT.md §10 (2026-12-08 rows, `R-*` and `S-*`); median computed over those runs. p10 and prefill are not in REPORT for these runs.
 
 All six speculative variants decoded at 48.7 to 49.2 tok/s, flat against 49.5 tok/s for the baseline in the same session. See Gotcha 1.
 
 ### Free generation (no schema, client-side JSON validation)
 
-| Setup | Offers/h | Field agreement | Valid JSON | Status |
-|---|---:|---:|---:|---|
-| Tail-skip 1 + ngram-mod (fastest before sweep) | **932.81** (CSV) / 892.9 (report) | 96.97 % | 97.9 % | Clean (spec), single run |
-| ngram-mod only | 864.9 | 96.97 % | 100 % | Clean (spec) |
-| Tail-skip 1 only | 817.1 | 96.97 % | 100 % | Clean |
-| Multi-token prediction 1 | 785.5 | 98.11 % | 100 % | Clean |
-| Suffix | 864.17 (CSV) / 804.2 (report) | 98.48 % | 100 % | Clean |
-| ngram-map-k4v | 773.8 | 97.73 % | 100 % | Clean |
-| Baseline, no speculation | 578.6 | 96.97 % | 100 % | Suspect |
+| Setup | Decode tok/s med | Decode p10 | Prefill tok/s med | Field agreement | Valid JSON | Status | Offers/h (poglądowo) |
+|---|---:|---:|---:|---:|---:|---|---:|
+| Tail-skip 1 + ngram-mod (fastest before sweep) | **69.50** (1 run)¹ | brak pomiaru | brak pomiaru | 96.97 % | 97.9 % | Clean (spec), single run | **932.81** (CSV) / 892.9 (report) |
+| ngram-mod only | 60.87 (1 run) | brak pomiaru | brak pomiaru | 96.97 % | 100 % | Clean (spec) | 864.9 |
+| Tail-skip 1 only | 56.16 (1 run) | brak pomiaru | brak pomiaru | 96.97 % | 100 % | Clean | 817.1 |
+| Suffix | 55.14 (1 run) | brak pomiaru | brak pomiaru | 98.48 % | 100 % | Clean | 864.17 (CSV) / 804.2 (report) |
+| Multi-token prediction 1 | 54.72 (1 run) | brak pomiaru | brak pomiaru | 98.11 % | 100 % | Clean | 785.5 |
+| ngram-map-k4v | 51.01 (1 run) | brak pomiaru | brak pomiaru | 97.73 % | 100 % | Clean | 773.8 |
+| Baseline, no speculation | 34.03 (1 run) | brak pomiaru | brak pomiaru | 96.97 % | 100 % | Suspect | 578.6 |
+
+¹ Run listed at 892.9 offers/h in REPORT.md §8. Another run (REPORT.md §11, Faza 5) gave 78.93 tok/s and 948.22 offers/h. Decode values for all rows: REPORT.md §8 and §11, one run each.
 
 - Field agreement of 96.97 % is identical to the baseline with no speculation and no grammar. Speculative decoding verifies drafts against the target model, so it does not change the output. The drop from the grammar runs (98.11 %) comes from free-form generation.
 - The gap to suffix (98.48 %) is about 1.5 percentage points, a few fields on one run. Likely noise.
@@ -87,29 +94,40 @@ All six speculative variants decoded at 48.7 to 49.2 tok/s, flat against 49.5 to
 
 Free generation, 48 requests per run, no `response_format`, RustingStrata 1.6.1, 2026-12-08 17:59 to 18:50. `+ ngram` = `--spec-type ngram-mod`. Free RAM at least 2985 MiB in every run. All rows OK. Offers/h: each run, then the median.
 
-| Setup | Runs | Offers/h (runs → median) | Field agreement | Valid JSON |
-|---|---:|---|---:|---:|
-| tail-skip 1 + ngram | 2 | 848.76, 948.22 → 898.5 | 96.97 % | 97.9 % |
-| **tail-skip 2 + ngram** | 3 | 943.23, 948.66, 941.67 → **943.2** | 97.35 % | 100 % |
-| tail-skip 4 + ngram | 2 | 911.51, 910.38 → 910.9 | 97.35 % | 100 % |
-| tail-skip 6 + ngram | 2 | 955.27, 883.91 → 919.6 | 97.73 % | 100 % |
+| Setup | Runs | Decode tok/s med (doc) | Decode p10 | Prefill tok/s med | Field agreement | Valid JSON | Offers/h runs → median (poglądowo) |
+|---|---:|---:|---:|---:|---:|---:|---|
+| tail-skip 1 + ngram | 2 | 75.8 (zakres 75.8–78.9) | brak pomiaru | brak pomiaru | 96.97 % | 97.9 % | 848.76, 948.22 → 898.5 |
+| tail-skip 2 + ngram | 3 | 71.0 (zakres 71.0–71.02) | brak pomiaru | brak pomiaru | 97.35 % | 100 % | 943.23, 948.66, 941.67 → 943.2 |
+| tail-skip 6 + ngram | 2 | 67.9 (zakres 63.4–67.9) | brak pomiaru | brak pomiaru | 97.73 % | 100 % | 955.27, 883.91 → 919.6 |
+| tail-skip 4 + ngram | 2 | 66.9 (zakres 66.9–67.0) | brak pomiaru | brak pomiaru | 97.35 % | 100 % | 911.51, 910.38 → 910.9 |
 
 - tail-skip 2 is the most stable setting: 3 runs within 0.8 %. Tail-skip 6 has the best field agreement (97.73 %) but the widest spread (883.9 to 955.3 offers/h).
-- Decode medians (tok/s) fall as tail-skip rises: 75.8, 71.0, 66.9, 67.9 for tail-skip 1, 2, 4, 6. Offers/h still rises. Hypothesis: output is shorter and cleaner. 100 % valid JSON means no retries.
+- Decode medians (tok/s) for tail-skip 1, 2, 4, 6: 75.8 (zakres 75.8–78.9), 71.0 (zakres 71.0–71.02), 66.9 (zakres 66.9–67.0), 67.9 (zakres 63.4–67.9) (not monotonic; 6 above 4). Offers/h medians 898.5, 943.2, 910.9, 919.6 (poglądowo). Hypothesis: output is shorter and cleaner. 100 % valid JSON means no retries.
+- playbook3.out (START 2026-12-08T18:26:23, 1 run per config). `N-tail1-ngram` 78.93 matches the REPORT.md §11 run at 948.22 offers/h, one of the runs above. The prefill column is the `prompt_med` field; its meaning as prefill tok/s was not checked in source.
+
+| Config (playbook3.out) | Decode tok/s med | Decode p10 | Prefill tok/s med (`prompt_med`) | JSON valid % | VRAM peak MiB |
+|---|---:|---:|---:|---:|---:|
+| N-tail1-ngram | 78.93 | 66.23 | 720.54 | 97.9 | 7294 |
+| N-tail2-ngram | 70.93 | 58.71 | 715.64 | 100.0 | 7294 |
+| N-tail1-ngram-sorted | 74.79 | 65.63 | 710.92 | 97.9 | 7320 |
+
+REPORT.md §11 lists N-tail2-ngram at 71.02 tok/s, not 70.93 (playbook3.out).
 - KV turbo4, `STRATA_PRELOAD=1` and offers sorted by title: no gain or worse, see What did not help.
 
 ### Decode and prefill (RustingStrata 1.6.1)
 
 Decode tok/s at context lengths 512, 4096 and 16384 tokens. One run per row, rerun session 2026-12-08 10:27 to 10:38. "6 experts" means `expert_used_count` 6; the model default is 8.
 
-| Setup | 512 tokens | 4096 tokens | 16384 tokens |
-|---|---:|---:|---:|
-| Default (8 experts) | 33.97 | 34.70 | 37.64 |
-| 6 experts | **36.04** | 33.95 | **38.23** |
-| 7 experts | 35.17 | **38.31** | 38.00 |
+| Setup | Decode tok/s med, 512 | Decode, 4096 | Decode, 16384 | Prefill tok/s, 512 | Prefill, 4096 (not comparable, Gotcha 4) | Prefill, 16384 |
+|---|---:|---:|---:|---:|---:|---:|
+| Default (8 experts) | 33.97 | 34.70 | 37.64 | 322.6 | 1194.5 | 1174.0 |
+| 6 experts | **36.04** | 33.95 | **38.23** | 149.5 | 278.3 | 1188.4 |
+| 7 experts | 35.17 | **38.31** | 38.00 | 329.2 | 972.2 | 1185.4 |
+
+Decode p10: brak pomiaru (one run per row).
 
 - Change vs default at 512 / 4096 / 16384: 6 experts +6.1 % / -2.2 % / +1.6 %; 7 experts +3.5 % / +10.4 % / +1.0 %. Single runs. Only 7 experts at 4096 (+10.4 %) is above the 10 % noise band, and it is one run.
-- Prefill at 4096 is not comparable across rows. The first configuration in a session prefills low (Gotcha 4). Prefill numbers are in the raw tables.
+- Prefill at 4096 is not comparable across rows. The first configuration in a session prefills low (Gotcha 4).
 - The earlier session the same morning (2026-12-08 04:24, same configs) gave default decode 37.41 / 39.61 / 42.13 tok/s at 512 / 4096 / 16384. The whole day moved by about 10 % to 15 % between sessions. Cause unverified.
 
 ### Quality cost of fewer experts (perplexity)
@@ -133,21 +151,25 @@ RustingStrata, 512-token chunks, 36 chunks. Single text set, one run per row, no
 
 Single runs. Baseline decode 32.46 tok/s, field agreement 98.10 %. No offers/h was measured for these rows.
 
-| Setting | Decode tok/s | Change vs baseline | Field agreement | Status |
-|---|---:|---:|---:|---|
-| Baseline | 32.46 | - | 98.10 % | Reference |
-| 5 experts (`expert_used_count=5`) | **39.90** | +22.9 % | 97.00 % | Suspect (config change, no repeat) |
-| 6 experts (`expert_used_count=6`) | 37.64 | +16.0 % | 97.30 % | Suspect (config change, no repeat) |
-| 8 experts | 34.16 | +5.2 % | 98.10 % | Clean |
-| 12 threads (`-t 12`) | 34.26 | +5.5 % | 98.10 % | Suspect (no telemetry) |
-| Option `G-mib0-share0.5` (internal label) | 33.71 | +3.9 % | 98.10 % | Clean |
-| `-b 2048 -ub 2048` (F-b2048-ub2048) | 33.54 | +3.3 % | 98.50 % | Clean |
-| KV cache f16 | 33.02 | +1.7 % | 98.10 % | Clean |
-| KV cache q8_0 | 32.36 | -0.3 % | 98.50 % | Clean |
-| `-lm mlock` | 32.28 | -0.6 % | - | Suspect (no telemetry, n=1) |
-| Option `B-cmoe` (internal label) | 30.21 | -6.9 % | 98.10 % | Suspect (no telemetry) |
-| ngram-mod draft | 26.54 | -18.2 % | 97.70 % | Suspect; draft acceptance 20 % |
-| dflash2 draft on CPU, n = 3 / 5 / 7 | 21.76 / 17.53 / 13.40 | -33 / -46 / -59 % | - | Suspect (no telemetry); acceptance 34.9 / 23.8 / 16.7 % |
+| Setting | Decode tok/s med | Decode p10 | Prefill tok/s | Change vs baseline (decode) | Field agreement | Status |
+|---|---:|---:|---:|---:|---:|---|
+| 5 experts (`expert_used_count=5`) | **39.90** | 39.61 | 212.93 | +22.9 % | 97.00 % | Suspect (config change, no repeat) |
+| 6 experts (`expert_used_count=6`) | 37.64 | 36.56 | 187.74 | +16.0 % | 97.30 % | Suspect (config change, no repeat) |
+| 12 threads (`-t 12`) | 34.26 | 33.65 | 170.20 | +5.5 % | 98.10 % | Suspect (no telemetry) |
+| 8 experts | 34.16 | 33.34 | 170.79 | +5.2 % | 98.10 % | Clean |
+| Option `G-mib0-share0.5` (internal label) | 33.71 | 32.90 | 164.99 | +3.9 % | 98.10 % | Clean |
+| `-b 2048 -ub 2048` (F-b2048-ub2048) | 33.54 | 31.75 | 163.43 | +3.3 % | 98.50 % | Clean |
+| KV cache f16 | 33.02 | 31.75 | 173.85 | +1.7 % | 98.10 % | Clean |
+| Baseline | 32.46 | 31.89 | 166.47 | - | 98.10 % | Reference |
+| KV cache q8_0 | 32.36 | 30.55 | 162.36 | -0.3 % | 98.50 % | Clean |
+| `-lm mlock` | 32.28 | 31.77 | 195.16 | -0.6 % | - | Suspect (no telemetry, n=1) |
+| Option `B-cmoe` (internal label) | 30.21 | 29.61 | 153.32 | -6.9 % | 98.10 % | Suspect (no telemetry) |
+| ngram-mod draft | 26.54 | 23.25 | 169.11 | -18.2 % | 97.70 % | Suspect; draft acceptance 20 % |
+| dflash2 draft on CPU, n = 3 | 21.76 | 18.75 | 163.23 | -33.0 % | - | Suspect (no telemetry); acceptance 34.9 % |
+| dflash2 draft on CPU, n = 5 | 17.53 | 16.17 | 163.45 | -46.0 % | - | Suspect (no telemetry); acceptance 23.8 % |
+| dflash2 draft on CPU, n = 7 | 13.40 | 12.54 | 156.23 | -58.7 % | - | Suspect (no telemetry); acceptance 16.7 % |
+
+llama.cpp rows: one run each, all values from REPORT.md §1 (decode median, p10, prefill tok/s). Baseline row added as reference.
 
 The 5- and 6-expert rows change model routing. They are a quality trade, not a pure speed-up.
 
@@ -165,28 +187,28 @@ llama-server -m <model.gguf> -ngl 99 -c 8192 -b 2048 -ub 512 -t 8 --reasoning-fo
 
 ## What did not help
 
-| Trick | Result | Why / status |
-|---|---|---|
-| RustingStrata `--mtp 2`, `--mtp 4` (1.5.0) | 51.19 / 51.78 tok/s vs 51.72 base (-1.0 % / +0.1 %) | Logs have no drafted or accepted counters, so speculation is not observable. Hypothesis |
-| `--spec-type ngram-mod` on free generation | 69.5 tok/s (single run) vs 56.2 without it | Gain only without grammar (Gotcha 1) |
-| `--spec-type ngram-mod`, suffix, map-k4v under `response_format` | 48.99 to 49.22 tok/s vs 49.47 baseline | Flat. Acceptance not logged under grammar. Hypothesis |
-| `--draft-model` (dflash2) | 51.21 tok/s vs 51.72 (-1.0 %) | Log says "registered candidate", which does not prove load or use. Diagnosis quoted from bench notes; source not read. Hypothesis |
-| `--chunk 512` | 55.16 tok/s (+6.7 %), but 1.5.0 phase 2 offers/h -12.2 % | Prefill-drop mechanism not measured. Hypothesis |
-| `--parallel 4 / 8 / 16` | Fails: GPU shared-memory spill (404 MiB at 4; 620 to 745 MiB at 8 and 16) | Measured failure; gate is 400 MiB |
-| `--fixed-experts` | 36.49 tok/s (-30.2 %), expert hit rate 13.7 % | Confirmed as a placement effect (hit rate), not routing |
-| `STRATA_PRELOAD=1` | 52.63 tok/s (+0.7 %), offers/h +5.7 % | Cold-start page-in theory; no disk measurement. Hypothesis |
-| `--kv turbo4` (tail-skip 1 + ngram, 1 run) | 914.47 offers/h, field 96.97 %, valid 97.9 % | No gain: inside the tail-skip 1 + ngram spread (848.8 to 948.2). Single run |
-| `STRATA_PRELOAD=1` (tail-skip 1 + ngram, 1 run) | 906.28 offers/h, field 96.97 %, valid 97.9 % | No gain: inside the same spread. No log evidence the env var applied. Single run |
-| Offers sorted by title (tail-skip 1 + ngram, 1 run) | 939.67 offers/h, field 93.18 %, valid 97.9 % | Field agreement drops 3.8 points. Not recommended (playbook 2.2 not supported) |
-| Arena pin (`Q-arena-pin`) | 39.72 tok/s in the slow mode, same as base | No gain. Cause unverified |
-| Prefill on CPU (`Q-prefill-cpu`) | 39.49 tok/s in the slow mode, same as base | No gain. Cause unverified |
-| `--vram-margin` 1024 / 1500 / 2500 | 1.5.0: 1024 gave -1.4 %. 1.6.1: 1500 and 2500 gave -2 % to -5 % in reruns, up to -13 % in earlier single runs | Magnitude not reproduced. Margin rows also show lower VRAM (5131 to 6783 MiB vs 7286 at margin 512) and lower free RAM. Unverified |
-| llama `--spec-type draft-dflash2`, draft on CPU (`--spec-draft-ngl 0`) | -33 % to -59 %; acceptance falls as n rises | Draft-on-CPU cost hypothesis; no draft timing logged. Hypothesis |
-| llama `--spec-type draft-mtp` | Fails to load: cudaMalloc 225.27 MiB out of memory on device 0, even with `--spec-draft-ngl 0`. With ngl 99 the MTP weights alone are 753.57 MiB | Measured startup failure |
-| llama `-ub 2048` | 33.54 tok/s (+3.3 %), prefill 163 tok/s (base 166) | No prefill gain |
-| llama `-np 4 -c 8192` | Fails: request of 2143 tokens exceeds the 2048-token slot context | Measured |
-| llama `-lm mlock` | 32.28 vs 32.46 tok/s (-0.6 %), VRAM -197 MiB | No measurable effect at n=1 |
-| llama `--moe-cache-mib` 2000 / 3200 | Fails: cudaMalloc out of memory at load | Measured |
+| Trick | Decode tok/s med | Decode p10 | Prefill tok/s | Result / why / status | Offers/h (poglądowo) |
+|---|---:|---:|---:|---|---:|
+| RustingStrata `--mtp 2` / `--mtp 4` (1.5.0) | 51.19 / 51.78 (vs 51.72 base; -1.0 % / +0.1 %) | 49.13 / 49.32 | 670.86 / 657.67 | Logs have no drafted or accepted counters, so speculation is not observable. Hypothesis | brak pomiaru |
+| `--spec-type ngram-mod` on free generation | 69.5 (single run) vs 56.2 without it | brak pomiaru | brak pomiaru | Gain only without grammar (Gotcha 1) | brak pomiaru |
+| `--spec-type ngram-mod`, suffix, map-k4v under `response_format` | 48.99 to 49.22 vs 49.47 baseline | brak pomiaru | brak pomiaru | Flat. Acceptance not logged under grammar. Hypothesis | 730.4 to 731.3 |
+| `--draft-model` (dflash2) | 51.21 (-1.0 % vs 51.72) | 48.96 | 665.86 | Log says "registered candidate", which does not prove load or use. Diagnosis quoted from bench notes; source not read. Hypothesis | brak pomiaru |
+| `--chunk 512` (1.5.0 phase 1 decode, p10, prefill) | 55.16 (+6.7 %) | 54.48 | 418.18 | Offers/h -12.2 % in 1.5.0 phase 2 (604.52 vs 688.43 base). Prefill-drop mechanism not measured. Hypothesis | 604.52 (-12.2 %) |
+| `--parallel 4 / 8 / 16` | FAIL (no decode) | brak pomiaru | brak pomiaru | Fails: GPU shared-memory spill (404 MiB at 4; 620 to 745 MiB at 8 and 16). Measured failure; gate is 400 MiB | brak pomiaru |
+| `--fixed-experts` | 36.49 (-30.2 %) | brak pomiaru | 600.15 | Confirmed as a placement effect (hit rate 13.7 %), not routing | 564.60 (-18.0 %) |
+| `STRATA_PRELOAD=1` | 52.63 (+0.7 %) | brak pomiaru | 638.45 | Cold-start page-in theory; no disk measurement. Hypothesis | 727.95 (+5.7 %) |
+| `--kv turbo4` (tail-skip 1 + ngram, 1 run) | 72.16 | brak pomiaru | brak pomiaru | No gain: inside the tail-skip 1 + ngram spread (848.8 to 948.2). Field 96.97 %, valid 97.9 %. Single run | 914.47 |
+| `STRATA_PRELOAD=1` (tail-skip 1 + ngram, 1 run) | 75.68 | brak pomiaru | brak pomiaru | No gain: inside the same spread. No log evidence the env var applied. Field 96.97 %, valid 97.9 %. Single run | 906.28 |
+| Offers sorted by title (tail-skip 1 + ngram, 1 run) | 74.79 | 65.63 | 710.92 | Field agreement drops 3.8 points (93.18 %). Not recommended (playbook 2.2 not supported). p10 and prefill from playbook3.out `N-tail1-ngram-sorted` | 939.67 |
+| Arena pin (`Q-arena-pin`) | 39.72 in the slow mode, same as base | brak pomiaru | brak pomiaru | No gain. Cause unverified | brak pomiaru |
+| Prefill on CPU (`Q-prefill-cpu`) | 39.49 in the slow mode, same as base | brak pomiaru | brak pomiaru | No gain. Cause unverified | brak pomiaru |
+| `--vram-margin` 1024 / 1500 / 2500 | 1024 (1.5.0): 51.02 (-1.4 %). 1500 / 2500 (1.6.1): -2 % to -5 % in reruns, up to -13 % in earlier single runs | 49.97 (1024 only) | 647.15 (1024 only) | Magnitude not reproduced. Margin rows also show lower VRAM (5131 to 6783 MiB vs 7286 at margin 512) and lower free RAM. Unverified | brak pomiaru |
+| llama `--spec-type draft-dflash2`, draft on CPU (`--spec-draft-ngl 0`), n=3 / 5 / 7 | 21.76 / 17.53 / 13.40 (-33 / -46 / -59 %) | 18.75 / 16.17 / 12.54 | 163.23 / 163.45 / 156.23 | Draft-on-CPU cost hypothesis; no draft timing logged. Acceptance 34.9 / 23.8 / 16.7 %. Hypothesis | brak pomiaru |
+| llama `--spec-type draft-mtp` | FAIL (no decode) | brak pomiaru | brak pomiaru | Fails to load: cudaMalloc 225.27 MiB out of memory on device 0, even with `--spec-draft-ngl 0`. With ngl 99 the MTP weights alone are 753.57 MiB. Measured startup failure | brak pomiaru |
+| llama `-ub 2048` | 33.54 (+3.3 %) | 31.75 | 163.43 | No prefill gain (base 166.47) | brak pomiaru |
+| llama `-np 4 -c 8192` | FAIL (no decode) | brak pomiaru | brak pomiaru | Request of 2143 tokens exceeds the 2048-token slot context. Measured | brak pomiaru |
+| llama `-lm mlock` | 32.28 (-0.6 %) | 31.77 | 195.16 | No measurable effect at n=1; VRAM -197 MiB | brak pomiaru |
+| llama `--moe-cache-mib` 2000 / 3200 | FAIL (no decode) | brak pomiaru | brak pomiaru | Fails: cudaMalloc out of memory at load. Measured | brak pomiaru |
 
 ## Gotchas
 
@@ -202,6 +224,7 @@ llama-server -m <model.gguf> -ngl 99 -c 8192 -b 2048 -ub 512 -t 8 --reasoning-fo
 10. **Performance-counter (PDH) paths are localized.** Bench notes reported PDH failures on a non-English Windows locale. Use the English counter names, or the WMI or nvidia-smi equivalents. Unverified here: the PDH code was not in this run's sources.
 11. **`nvidia-smi` power limit shows [N/A].** `nvidia-smi --query-gpu power.limit` returns [N/A] on this driver. `nvidia-smi -q` shows the power limits.
 12. **GPU clock step between days.** The GPU ran at 2505 MHz SM clock in most 2026-12-08 runs, against 2610 MHz on the earlier day (-4 %). That step explains at most about 4 points of the 10 % to 30 % decode gaps.
+13. **`--parallel` turns off tail-skip, ngram and MTP.** Source: `C:\llm-bench\src\RustingStrata\src\main.rs` (read in this run; not checked against the 1.6.1 binary). `main.rs:840-844`: with `parallel > 1` the tail-skip value is set to 0, and the message is "--tail-skip N and --parallel P: not supported together, running every expert". `main.rs:883-885`: the ngram drafter is created only when `self.parallel <= 1`; this block prints nothing. `main.rs:1182-1185`: `--parallel P` with `--mtp N > 0` prints "not supported together, decoding without MTP drafts". A `--parallel` run therefore has no tail-skip, no ngram and no MTP. Measured `--parallel` runs fail (GPU shared-memory spill, see What did not help).
 
 ## Open questions
 
@@ -238,17 +261,17 @@ Measured host bandwidth (from the bench notes, not re-measured for this doc):
 
 Context lengths 512, 4096 and 16384 tokens. `eN` = N experts used per token (base = model default, 8). Rerun session, 2026-12-08 10:27 to 10:38, one run per row. Prefill at 4096 is low for the first configuration in a session (see Gotchas), so the 4096 prefill column is not comparable across rows.
 
-| Config | Ctx | Decode tok/s | Δ decode vs base | Prefill tok/s | Expert hit % (median) | Free RAM min MiB |
-|---|---:|---:|---:|---:|---:|---:|
-| e6 | 512 | 36.04 | +6.1 % | 149.5 | 61.2 | 5807.5 |
-| e7 | 512 | 35.17 | +3.5 % | 329.2 | 60.3 | 6600.8 |
-| base | 512 | 33.97 | - | 322.6 | 58.1 | 7461.7 |
-| e6 | 4096 | 33.95 | -2.2 % | 278.3 | 62.7 | 4526.7 |
-| e7 | 4096 | 38.31 | +10.4 % | 972.2 | 65.9 | 4751.0 |
-| base | 4096 | 34.70 | - | 1194.5 | 70.4 | 5828.0 |
-| e6 | 16384 | 38.23 | +1.6 % | 1188.4 | 72.0 | 3314.3 |
-| e7 | 16384 | 38.00 | +1.0 % | 1185.4 | 72.6 | 3785.0 |
-| base | 16384 | 37.64 | - | 1174.0 | 73.7 | 4611.5 |
+| Config | Ctx | Decode tok/s med | Decode p10 | Prefill tok/s | Δ decode vs base | Expert hit % (median) | Free RAM min MiB |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| e6 | 512 | 36.04 | brak pomiaru | 149.5 | +6.1 % | 61.2 | 5807.5 |
+| e7 | 512 | 35.17 | brak pomiaru | 329.2 | +3.5 % | 60.3 | 6600.8 |
+| base | 512 | 33.97 | brak pomiaru | 322.6 | - | 58.1 | 7461.7 |
+| e6 | 4096 | 33.95 | brak pomiaru | 278.3 | -2.2 % | 62.7 | 4526.7 |
+| e7 | 4096 | 38.31 | brak pomiaru | 972.2 | +10.4 % | 65.9 | 4751.0 |
+| base | 4096 | 34.70 | brak pomiaru | 1194.5 | - | 70.4 | 5828.0 |
+| e6 | 16384 | 38.23 | brak pomiaru | 1188.4 | +1.6 % | 72.0 | 3314.3 |
+| e7 | 16384 | 38.00 | brak pomiaru | 1185.4 | +1.0 % | 72.6 | 3785.0 |
+| base | 16384 | 37.64 | brak pomiaru | 1174.0 | - | 73.7 | 4611.5 |
 
 The earlier session the same morning (2026-12-08 04:24, same configs) gave base decode 37.41 / 39.61 / 42.13 tok/s at 512 / 4096 / 16384, so the whole day moved by about 10 % to 15 % between sessions. Cause of the session-to-session shift: UNVERIFIED.
 
@@ -269,51 +292,51 @@ Single text set, one run per row, no error bars.
 
 ### Workload: structured JSON extraction, with `response_format` json_schema (grammar-constrained)
 
-| Config | Class | Offers/h | Field agree % | JSON valid % | Decode tok/s | VRAM peak MiB |
-|---|---|---:|---:|---:|---:|---:|
-| R-base (4 runs, same args) | SUSPECT | 577.9 to 735.8 | 98.48 | 100.0 | 34.6 to 49.5 | 7286 |
-| R-tail1 (3 runs, same args) | CLEAN / SUSPECT | 612.4 to 807.5 | 98.11 | 100.0 | 37.7 to 57.9 | 7286 |
-| R-e7 | CLEAN | 744.3 | 98.48 | 100.0 | 50.4 | 7286 |
-| S-ngram-mod | SUSPECT | 730.4 | 98.11 | 100.0 | 49.0 | 7286 |
-| S-suffix | SUSPECT | 731.2 | 98.11 | 100.0 | 49.2 | 7286 |
-| S-ngram-map-k4v | SUSPECT | 731.3 | 98.11 | 100.0 | 49.1 | 7286 |
-| S-mtp1 | REJECTED_RAM | 717.1 | 97.73 | 100.0 | 48.7 | 7318 |
-| S-dflash | REJECTED_RAM | 712.8 | 97.73 | 100.0 | 48.8 | 7318 |
-| S-ngram-mtp | REJECTED_RAM | 706.9 | 97.73 | 100.0 | 48.7 | 7318 |
+| Config | Decode tok/s med | Decode p10 | Prefill tok/s | Field agree % | JSON valid % | Class | VRAM peak MiB | Offers/h (poglądowo) |
+|---|---:|---:|---:|---:|---:|---|---:|---:|
+| R-base (4 runs, same args) | 34.6 to 49.5 (range) | brak pomiaru | brak pomiaru | 98.48 | 100.0 | SUSPECT | 7286 | 577.9 to 735.8 |
+| R-tail1 (3 runs, same args) | 37.7 to 57.9 (range) | brak pomiaru | brak pomiaru | 98.11 | 100.0 | CLEAN / SUSPECT | 7286 | 612.4 to 807.5 |
+| R-e7 | 50.4 | brak pomiaru | brak pomiaru | 98.48 | 100.0 | CLEAN | 7286 | 744.3 |
+| S-ngram-mod | 49.0 | brak pomiaru | brak pomiaru | 98.11 | 100.0 | SUSPECT | 7286 | 730.4 |
+| S-suffix | 49.2 | brak pomiaru | brak pomiaru | 98.11 | 100.0 | SUSPECT | 7286 | 731.2 |
+| S-ngram-map-k4v | 49.1 | brak pomiaru | brak pomiaru | 98.11 | 100.0 | SUSPECT | 7286 | 731.3 |
+| S-mtp1 | 48.7 | brak pomiaru | brak pomiaru | 97.73 | 100.0 | REJECTED_RAM | 7318 | 717.1 |
+| S-dflash | 48.8 | brak pomiaru | brak pomiaru | 97.73 | 100.0 | REJECTED_RAM | 7318 | 712.8 |
+| S-ngram-mtp | 48.7 | brak pomiaru | brak pomiaru | 97.73 | 100.0 | REJECTED_RAM | 7318 | 706.9 |
 
 With grammar, all spec variants (ngram-mod, suffix, ngram-map-k4v, mtp1, dflash, ngram-mtp) decode at 48.7 to 49.2 tok/s, flat against R-base at 49.5 in the same session. See Gotchas.
 
 ### Workload: free generation (no `response_format`, same prompts)
 
-| Config | Class | Offers/h | Field agree % | JSON valid % | Decode tok/s | VRAM peak MiB |
-|---|---|---:|---:|---:|---:|---:|
-| N-tail1-ngram | CLEAN (spec) | 892.9 | 96.97 | 97.9 | 69.50 | 7159 |
-| N-ngram-mod | CLEAN (spec) | 864.9 | 96.97 | 100.0 | 60.87 | 7780 |
-| N-tail1 | CLEAN | 817.1 | 96.97 | 100.0 | 56.16 | 7762 |
-| N-suffix | CLEAN | 804.2 | 98.48 | 100.0 | 55.14 | 7159 |
-| N-mtp1 | CLEAN | 785.5 | 98.11 | 100.0 | 54.72 | 7804 |
-| N-ngram-map-k4v | CLEAN | 773.8 | 97.73 | 100.0 | 51.01 | 7780 |
-| N-base | SUSPECT | 578.6 | 96.97 | 100.0 | 34.03 | 7128 |
+| Config | Decode tok/s med | Decode p10 | Prefill tok/s | Field agree % | JSON valid % | Class | VRAM peak MiB | Offers/h (poglądowo) |
+|---|---:|---:|---:|---:|---:|---|---:|---:|
+| N-tail1-ngram | 69.50 | brak pomiaru | brak pomiaru | 96.97 | 97.9 | CLEAN (spec) | 7159 | 892.9 |
+| N-ngram-mod | 60.87 | brak pomiaru | brak pomiaru | 96.97 | 100.0 | CLEAN (spec) | 7780 | 864.9 |
+| N-tail1 | 56.16 | brak pomiaru | brak pomiaru | 96.97 | 100.0 | CLEAN | 7762 | 817.1 |
+| N-suffix | 55.14 | brak pomiaru | brak pomiaru | 98.48 | 100.0 | CLEAN | 7159 | 804.2 |
+| N-mtp1 | 54.72 | brak pomiaru | brak pomiaru | 98.11 | 100.0 | CLEAN | 7804 | 785.5 |
+| N-ngram-map-k4v | 51.01 | brak pomiaru | brak pomiaru | 97.73 | 100.0 | CLEAN | 7780 | 773.8 |
+| N-base | 34.03 | brak pomiaru | brak pomiaru | 96.97 | 100.0 | SUSPECT | 7128 | 578.6 |
 
 ### llama.cpp: flags tried (build 13035)
 
 Single runs. Decode median tok/s, delta vs baseline 32.46.
 
-| Config | Decode | Δ | Field agree % | Status |
-|---|---:|---:|---:|---|
-| baseline | 32.46 | - | 98.10 | reference |
-| M-experts5 (`expert_used_count=5`) | 39.90 | +22.9 % | 97.00 | SUSPECT (config change, no repeat) |
-| M-experts6 | 37.64 | +16.0 % | 97.30 | SUSPECT (config change, no repeat) |
-| M-experts8 | 34.16 | +5.2 % | 98.10 | CLEAN |
-| C-t12 (`-t 12`) | 34.26 | +5.5 % | 98.10 | SUSPECT (no telemetry) |
-| G-mib0-share0.5 | 33.71 | +3.9 % | 98.10 | CLEAN |
-| F-b2048-ub2048 | 33.54 | +3.3 % | 98.50 | CLEAN |
-| E-kv-f16 | 33.02 | +1.7 % | 98.10 | CLEAN |
-| E-kv-q8_0 | 32.36 | -0.3 % | 98.50 | CLEAN |
-| D-mlock (`-lm mlock`) | 32.28 | -0.6 % | - | SUSPECT (no telemetry, n=1) |
-| B-cmoe | 30.21 | -6.9 % | 98.10 | SUSPECT (no telemetry) |
-| K-ngram-mod | 26.54 | -18.2 % | 97.70 | SUSPECT; draft acceptance 20 % |
-| H-dflash2, draft on CPU, n=3 / 5 / 7 | 21.76 / 17.53 / 13.40 | -33 / -46 / -59 % | - | SUSPECT (no telemetry); acceptance 34.9 / 23.8 / 16.7 % |
+| Config | Decode tok/s med | Decode p10 | Prefill tok/s | Δ decode | Field agree % | Status |
+|---|---:|---:|---:|---:|---:|---|
+| baseline | 32.46 | 31.89 | 166.47 | - | 98.10 | reference |
+| M-experts5 (`expert_used_count=5`) | 39.90 | 39.61 | 212.93 | +22.9 % | 97.00 | SUSPECT (config change, no repeat) |
+| M-experts6 | 37.64 | 36.56 | 187.74 | +16.0 % | 97.30 | SUSPECT (config change, no repeat) |
+| M-experts8 | 34.16 | 33.34 | 170.79 | +5.2 % | 98.10 | CLEAN |
+| C-t12 (`-t 12`) | 34.26 | 33.65 | 170.20 | +5.5 % | 98.10 | SUSPECT (no telemetry) |
+| G-mib0-share0.5 | 33.71 | 32.90 | 164.99 | +3.9 % | 98.10 | CLEAN |
+| F-b2048-ub2048 | 33.54 | 31.75 | 163.43 | +3.3 % | 98.50 | CLEAN |
+| E-kv-f16 | 33.02 | 31.75 | 173.85 | +1.7 % | 98.10 | CLEAN |
+| E-kv-q8_0 | 32.36 | 30.55 | 162.36 | -0.3 % | 98.50 | CLEAN |
+| D-mlock (`-lm mlock`) | 32.28 | 31.77 | 195.16 | -0.6 % | - | SUSPECT (no telemetry, n=1) |
+| B-cmoe | 30.21 | 29.61 | 153.32 | -6.9 % | 98.10 | SUSPECT (no telemetry) |
+| K-ngram-mod | 26.54 | 23.25 | 169.11 | -18.2 % | 97.70 | SUSPECT; draft acceptance 20 % |
+| H-dflash2, draft on CPU, n=3 / 5 / 7 | 21.76 / 17.53 / 13.40 | 18.75 / 16.17 / 12.54 | 163.23 / 163.45 / 156.23 | -33 / -46 / -59 % | - | SUSPECT (no telemetry); acceptance 34.9 / 23.8 / 16.7 % |
 
 ### Theory vs measurement (original wording)
 
