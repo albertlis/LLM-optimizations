@@ -147,44 +147,6 @@ RustingStrata, 512-token chunks, 36 chunks. Single text set, one run per row, no
 
 7 experts is optional, not the default: +1.8 % perplexity for the decode gain above.
 
-### llama.cpp (decode proxy only, build 13035)
-
-Single runs. Baseline decode 32.46 tok/s, field agreement 98.10 %. No offers/h was measured for these rows.
-
-| Setting | Decode tok/s med | Decode p10 | Prefill tok/s | Change vs baseline (decode) | Field agreement | Status |
-|---|---:|---:|---:|---:|---:|---|
-| 5 experts (`expert_used_count=5`) | **39.90** | 39.61 | 212.93 | +22.9 % | 97.00 % | Suspect (config change, no repeat) |
-| 6 experts (`expert_used_count=6`) | 37.64 | 36.56 | 187.74 | +16.0 % | 97.30 % | Suspect (config change, no repeat) |
-| 12 threads (`-t 12`) | 34.26 | 33.65 | 170.20 | +5.5 % | 98.10 % | Suspect (no telemetry) |
-| 8 experts | 34.16 | 33.34 | 170.79 | +5.2 % | 98.10 % | Clean |
-| Option `G-mib0-share0.5` (internal label) | 33.71 | 32.90 | 164.99 | +3.9 % | 98.10 % | Clean |
-| `-b 2048 -ub 2048` (F-b2048-ub2048) | 33.54 | 31.75 | 163.43 | +3.3 % | 98.50 % | Clean |
-| KV cache f16 | 33.02 | 31.75 | 173.85 | +1.7 % | 98.10 % | Clean |
-| Baseline | 32.46 | 31.89 | 166.47 | - | 98.10 % | Reference |
-| KV cache q8_0 | 32.36 | 30.55 | 162.36 | -0.3 % | 98.50 % | Clean |
-| `-lm mlock` | 32.28 | 31.77 | 195.16 | -0.6 % | - | Suspect (no telemetry, n=1) |
-| Option `B-cmoe` (internal label) | 30.21 | 29.61 | 153.32 | -6.9 % | 98.10 % | Suspect (no telemetry) |
-| ngram-mod draft | 26.54 | 23.25 | 169.11 | -18.2 % | 97.70 % | Suspect; draft acceptance 20 % |
-| dflash2 draft on CPU, n = 3 | 21.76 | 18.75 | 163.23 | -33.0 % | - | Suspect (no telemetry); acceptance 34.9 % |
-| dflash2 draft on CPU, n = 5 | 17.53 | 16.17 | 163.45 | -46.0 % | - | Suspect (no telemetry); acceptance 23.8 % |
-| dflash2 draft on CPU, n = 7 | 13.40 | 12.54 | 156.23 | -58.7 % | - | Suspect (no telemetry); acceptance 16.7 % |
-
-llama.cpp rows: one run each, all values from REPORT.md §1 (decode median, p10, prefill tok/s). Baseline row added as reference.
-
-The 5- and 6-expert rows change model routing. They are a quality trade, not a pure speed-up.
-
-Experts 6 (override) versus baseline, same build:
-
-```bash
-llama-server -m <model.gguf> -ngl 99 -c 8192 -b 2048 -ub 512 -t 8 --reasoning-format none -fa on --jinja -ncmoe 34 --override-kv qwen4exp.expert_used_count=int:6 --host 127.0.0.1 --port 8099
-```
-
-```bash
-llama-server -m <model.gguf> -ngl 99 -c 8192 -b 2048 -ub 512 -t 8 --reasoning-format none -fa on --jinja -ncmoe 34 --host 127.0.0.1 --port 8099
-```
-
-`-ncmoe 34` sets how many MoE layers stay on the CPU (model block count 41). The value is the bench's recorded best setting.
-
 ## What did not help
 
 | Trick | Decode tok/s med | Decode p10 | Prefill tok/s | Result / why / status | Offers/h (poglądowo) |
@@ -203,12 +165,6 @@ llama-server -m <model.gguf> -ngl 99 -c 8192 -b 2048 -ub 512 -t 8 --reasoning-fo
 | Arena pin (`Q-arena-pin`) | 39.72 in the slow mode, same as base | brak pomiaru | brak pomiaru | No gain. Cause unverified | brak pomiaru |
 | Prefill on CPU (`Q-prefill-cpu`) | 39.49 in the slow mode, same as base | brak pomiaru | brak pomiaru | No gain. Cause unverified | brak pomiaru |
 | `--vram-margin` 1024 / 1500 / 2500 | 1024 (1.5.0): 51.02 (-1.4 %). 1500 / 2500 (1.6.1): -2 % to -5 % in reruns, up to -13 % in earlier single runs | 49.97 (1024 only) | 647.15 (1024 only) | Magnitude not reproduced. Margin rows also show lower VRAM (5131 to 6783 MiB vs 7286 at margin 512) and lower free RAM. Unverified | brak pomiaru |
-| llama `--spec-type draft-dflash2`, draft on CPU (`--spec-draft-ngl 0`), n=3 / 5 / 7 | 21.76 / 17.53 / 13.40 (-33 / -46 / -59 %) | 18.75 / 16.17 / 12.54 | 163.23 / 163.45 / 156.23 | Draft-on-CPU cost hypothesis; no draft timing logged. Acceptance 34.9 / 23.8 / 16.7 %. Hypothesis | brak pomiaru |
-| llama `--spec-type draft-mtp` | FAIL (no decode) | brak pomiaru | brak pomiaru | Fails to load: cudaMalloc 225.27 MiB out of memory on device 0, even with `--spec-draft-ngl 0`. With ngl 99 the MTP weights alone are 753.57 MiB. Measured startup failure | brak pomiaru |
-| llama `-ub 2048` | 33.54 (+3.3 %) | 31.75 | 163.43 | No prefill gain (base 166.47) | brak pomiaru |
-| llama `-np 4 -c 8192` | FAIL (no decode) | brak pomiaru | brak pomiaru | Request of 2143 tokens exceeds the 2048-token slot context. Measured | brak pomiaru |
-| llama `-lm mlock` | 32.28 (-0.6 %) | 31.77 | 195.16 | No measurable effect at n=1; VRAM -197 MiB | brak pomiaru |
-| llama `--moe-cache-mib` 2000 / 3200 | FAIL (no decode) | brak pomiaru | brak pomiaru | Fails: cudaMalloc out of memory at load. Measured | brak pomiaru |
 
 ## Gotchas
 
@@ -218,19 +174,19 @@ llama-server -m <model.gguf> -ngl 99 -c 8192 -b 2048 -ub 512 -t 8 --reasoning-fo
 4. **The first configuration in a session prefills low at 4k.** Confirmed on the data; mechanism unverified. Baseline at 4096 tokens prefilled at 257 to 302 tok/s when it ran first, against 1194 to 1275 tok/s later in the session. The same pattern appears at 512 tokens. Rerun-session 6 experts at 4096 (278 tok/s, first) is affected too. Run a warm-up request, or discard the first configuration.
 5. **Free RAM below 2 GB with a memory-mapped model larger than RAM causes thrash.** Confirmed as a correlation; mechanism unverified. In one run, free RAM fell to 31 MiB after the working set grew to about 24.8 GiB. One request then took 1249 s wall time: decode 1.5 tok/s for 1183 s, about 0.009 cores of CPU, disk reads up to 592 MB/s. Runs that stayed above 2 GB free were not affected. Keep at least 2 GB free before a long run. The free-RAM query used by the bench (system available-memory counter, 2048 MiB threshold) was not read in this run (unverified).
 6. **RustingStrata is observed at BelowNormal priority.** Observed in the process table: the baseline bench process ran at BelowNormal with affinity 65535. The RustingStrata source sets no priority, so the value is inherited from the launcher. Inheritance: unverified. Processes launched from Claude Code, or from any BelowNormal parent, inherit BelowNormal. On hybrid Intel CPUs this may push threads to E-cores (unverified). Forcing High after start did not remove the bimodal slow mode (Gotcha 3). The recommended `start /high /affinity FF` is not tested.
-7. **Context must exceed prompt plus output (HTTP 400).** In llama, a 2143-token request against a 2048-token slot returns HTTP 400. In RustingStrata, 16384-token runs returned HTTP 400 in one set (reason not captured). Use `--ctx` of at least prompt + output + margin. The commands above use `--ctx 4096` for about 2.2k prompts plus 140 outputs.
+7. **Context must exceed prompt plus output (HTTP 400).** In RustingStrata, 16384-token runs returned HTTP 400 in one set (reason not captured). Use `--ctx` of at least prompt + output + margin. The commands above use `--ctx 4096` for about 2.2k prompts plus 140 outputs.
 8. **`--tail-skip 1` helped in every paired run, but by 6 % to 34 %.** Paired same-session runs: +6.5 %, +32 %, and +34 % (three ABAB pairs); +15.3 % and +9.0 % (two pairs in the priority run, computed from the quoted decode values); +32 % and +17 % (two chain pairs). The effect is not a stable +9 % to +15 %. Mechanism unverified.
 9. **Power plan and overlay.** The power plan is Balanced. The "Best performance" overlay could not be read (`powercfg /getoverlaypolicy` returned invalid parameters). Whether it matters: unverified.
 10. **Performance-counter (PDH) paths are localized.** Bench notes reported PDH failures on a non-English Windows locale. Use the English counter names, or the WMI or nvidia-smi equivalents. Unverified here: the PDH code was not in this run's sources.
 11. **`nvidia-smi` power limit shows [N/A].** `nvidia-smi --query-gpu power.limit` returns [N/A] on this driver. `nvidia-smi -q` shows the power limits.
 12. **GPU clock step between days.** The GPU ran at 2505 MHz SM clock in most 2026-12-08 runs, against 2610 MHz on the earlier day (-4 %). That step explains at most about 4 points of the 10 % to 30 % decode gaps.
-13. **`--parallel` turns off tail-skip, ngram and MTP.** Source: `C:\llm-bench\src\RustingStrata\src\main.rs` (read in this run; not checked against the 1.6.1 binary). `main.rs:840-844`: with `parallel > 1` the tail-skip value is set to 0, and the message is "--tail-skip N and --parallel P: not supported together, running every expert". `main.rs:883-885`: the ngram drafter is created only when `self.parallel <= 1`; this block prints nothing. `main.rs:1182-1185`: `--parallel P` with `--mtp N > 0` prints "not supported together, decoding without MTP drafts". A `--parallel` run therefore has no tail-skip, no ngram and no MTP. Measured `--parallel` runs fail (GPU shared-memory spill, see What did not help).
+13. **`--parallel` turns off tail-skip, ngram and MTP.** Source: RustingStrata 1.6.1 `src/main.rs`. `main.rs:840-844`: with `parallel > 1` the tail-skip value is set to 0, and the message is "--tail-skip N and --parallel P: not supported together, running every expert". `main.rs:883-885`: the ngram drafter is created only when `self.parallel <= 1`; this block prints nothing. `main.rs:1182-1185`: `--parallel P` with `--mtp N > 0` prints "not supported together, decoding without MTP drafts". A `--parallel` run therefore has no tail-skip, no ngram and no MTP. Measured `--parallel` runs fail (GPU shared-memory spill, see What did not help).
 
 ## Open questions
 
 - **Conflicting numbers, not reconciled.** Three free-generation rows differ between the bench notes and the report, from the same CSV: N-base 45.25 tok/s (661.55 offers/h), N-suffix 61.99 tok/s (864.17 offers/h), and N-tail1-ngram 74.45 tok/s (932.81 offers/h). The tables above show both values where they differ. Single runs and the bimodal slow mode put the spread of each row at 30 % or more, so decode and offers/h are not reliable at the 10 % level for these rows.
 - **Unverified causes:** bimodal decode (Gotcha 3); the session-to-session shift of about 10 % to 15 % over one day; the run-position prefill effect (Gotcha 4); inherited BelowNormal priority, the effect of High plus affinity, and E-core placement (Gotcha 6); dual-channel RAM and the 83.2 GB/s bandwidth figure; the mapping from `response_format` to `smp.limit` (Gotcha 1); `--draft-model` loading and use (Gotcha 2); the PDH locale failure (Gotcha 10).
-- **Byte model vs measurement:** the expert-margin drop and the ~6.9 ms/token gap in llama decode are not explained by the model. Details are in the raw section below.
+- **Byte model vs measurement:** the expert-margin drop is not explained by the model. Details are in the raw section below.
 - Playbook follow-up, calibrate not tested: `rustingstrata calibrate --model m.gguf` (playbook 3.1). No run in this doc.
 
 <details>
@@ -249,7 +205,6 @@ llama-server -m <model.gguf> -ngl 99 -c 8192 -b 2048 -ub 512 -t 8 --reasoning-fo
 | System RAM | 32 GB DDR5, 2 x 16 GB, configured 5200 MT/s (dual channel: UNVERIFIED) |
 | Power plan | Balanced; "Best performance" overlay: UNVERIFIED (query returned invalid parameters) |
 | RustingStrata | 1.5.0 (phase 1 and 2, 2026-12-07 and 2026-12-08); 1.6.1 (later runs, 2026-12-08). Source checkout at tag v1.6.1 |
-| llama.cpp reference | build 13035, commit 8e821c729, CUDA 13.5 |
 
 Measured host bandwidth (from the bench notes, not re-measured for this doc):
 
@@ -318,33 +273,11 @@ With grammar, all spec variants (ngram-mod, suffix, ngram-map-k4v, mtp1, dflash,
 | N-ngram-map-k4v | 51.01 | brak pomiaru | brak pomiaru | 97.73 | 100.0 | CLEAN | 7780 | 773.8 |
 | N-base | 34.03 | brak pomiaru | brak pomiaru | 96.97 | 100.0 | SUSPECT | 7128 | 578.6 |
 
-### llama.cpp: flags tried (build 13035)
-
-Single runs. Decode median tok/s, delta vs baseline 32.46.
-
-| Config | Decode tok/s med | Decode p10 | Prefill tok/s | Δ decode | Field agree % | Status |
-|---|---:|---:|---:|---:|---:|---|
-| baseline | 32.46 | 31.89 | 166.47 | - | 98.10 | reference |
-| M-experts5 (`expert_used_count=5`) | 39.90 | 39.61 | 212.93 | +22.9 % | 97.00 | SUSPECT (config change, no repeat) |
-| M-experts6 | 37.64 | 36.56 | 187.74 | +16.0 % | 97.30 | SUSPECT (config change, no repeat) |
-| M-experts8 | 34.16 | 33.34 | 170.79 | +5.2 % | 98.10 | CLEAN |
-| C-t12 (`-t 12`) | 34.26 | 33.65 | 170.20 | +5.5 % | 98.10 | SUSPECT (no telemetry) |
-| G-mib0-share0.5 | 33.71 | 32.90 | 164.99 | +3.9 % | 98.10 | CLEAN |
-| F-b2048-ub2048 | 33.54 | 31.75 | 163.43 | +3.3 % | 98.50 | CLEAN |
-| E-kv-f16 | 33.02 | 31.75 | 173.85 | +1.7 % | 98.10 | CLEAN |
-| E-kv-q8_0 | 32.36 | 30.55 | 162.36 | -0.3 % | 98.50 | CLEAN |
-| D-mlock (`-lm mlock`) | 32.28 | 31.77 | 195.16 | -0.6 % | - | SUSPECT (no telemetry, n=1) |
-| B-cmoe | 30.21 | 29.61 | 153.32 | -6.9 % | 98.10 | SUSPECT (no telemetry) |
-| K-ngram-mod | 26.54 | 23.25 | 169.11 | -18.2 % | 97.70 | SUSPECT; draft acceptance 20 % |
-| H-dflash2, draft on CPU, n=3 / 5 / 7 | 21.76 / 17.53 / 13.40 | 18.75 / 16.17 / 12.54 | 163.23 / 163.45 / 156.23 | -33 / -46 / -59 % | - | SUSPECT (no telemetry); acceptance 34.9 / 23.8 / 16.7 % |
-
 ### Theory vs measurement (original wording)
 
 - **Decode, byte model.** Model: decode = (dense + hit x expert bytes) / VRAM bandwidth + (1 - hit) x expert bytes / PCIe bandwidth, sequential. Prediction at 75.1 % hit: 40.7 tok/s. Measured on Q-base and R-base rows: 34.6 to 49.5 tok/s, ratio to prediction 0.85 to 1.22. The overlapped upper bound (75.7 tok/s) was never approached (measured 0.46 to 0.65 of it on base rows).
 - **Expert-margin drop.** Model predicts +5.9 ms/token for hit 63.5 % and +16.1 ms/token for hit 43.4 %. Measured increases: +2.8 to +4.7 ms and +3.0 to +5.0 ms. Ratio 0.19 to 0.76. The model does not explain the margin effect. Cause UNVERIFIED.
 - **Hit rate to decode.** Roughly 0.26 tok/s per percentage point between 13.7 % and 74 % hit (from the design notes; one point at 13.7 % and one at 74 %, measured on 1.5.0).
-- **llama decode.** Byte model gives 41.95 tok/s, measured 32.5 tok/s (77.5 %). About 6.9 ms/token is unexplained. Per-kernel launch overhead is a candidate (eager 9.31 us, CUDA graph 0.88 us per kernel), not confirmed.
-- **llama prefill.** Fixed cost about 0.84 s per request plus 2.07 ms/token gives a 483 tok/s asymptote; measured median 164 tok/s on the offers set. The per-micro-batch expert transfer hypothesis was rejected in that form.
 - **RS prefill, warm.** 518 to 576 tok/s, about 69 % of a 750 tok/s PCIe ceiling. Streaming per chunk is consistent with the numbers but not measured. Cold prefill 46 to 74 tok/s is page-in, not measured on disk.
 
 </details>
