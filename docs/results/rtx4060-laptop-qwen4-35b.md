@@ -114,6 +114,26 @@ Free generation, 48 requests per run, no `response_format`, RustingStrata 1.6.1,
 REPORT.md §11 lists N-tail2-ngram at 71.02 tok/s, not 70.93 (playbook3.out).
 - KV turbo4, `STRATA_PRELOAD=1` and offers sorted by title: no gain or worse, see What did not help.
 
+### Parallel slots and λ/margin/fast-cpu checks, P6–P8 (2026-12-09, RustingStrata 1.6.1)
+
+Details and per-run tables: [parallel.md](../experiments/parallel.md), [mtp.md](../experiments/mtp.md). Local harness, 24 offers, one run per row (no ≥5-run confirmation yet). Decode = median per request; for `--parallel 4` per slot. Expert hit and field figures from the same CSV rows.
+
+| Setup | Decode med tok/s | p10 | Field % | Expert hit % | Result |
+|---|---:|---:|---:|---:|---|
+| λ=0 control, ngram-mod, fast-cpu, margin 512 (P6-0) | 53.98 | 51.66 | 98.11 | 72.6 | baseline for λ rows |
+| Same, no `STRATA_ROUTE_LAMBDA` (P6-1, format per VERIFY.md:27) | 54.57 | 24.89 | 98.11 | 72.6 | λ=0 matches on hit and field; wide p10, cause unverified |
+| λ 0.2 (P6-2) | 55.85 | 55.04 | 96.97 | 88.7 | +3.5 % decode (noise); hit +16.1 pp; field −1.1 pp; full-agree 79.17 → 70.83 %. Single run |
+| No `--fast-cpu` (P6-8) | 56.55 | 54.94 | 98.11 | 72.6 | +4.8 % vs P6-0; within noise |
+| `--vram-margin 1024` (P6-9) | 59.49 | 56.90 | 96.97 | 66.7 | +10.2 % vs P6-0; hit falls but decode rises, so the hit model does not explain it. Single run |
+| `--vram-margin 1024`, mtp 1, prompt v8 (P7-2 vs P7-1) | 57.30 vs 58.21 | 54.14 vs 54.00 | 94.32 vs 93.94 | – | −1.6 % decode, −3.6 % s/req; within noise |
+| `--mtp 1`, no format (P6-3a vs P6-3cn, spec off) | 83.02 vs 60.65 | 81.12 vs 59.78 | 97.35 vs 96.97 | 72.8 (P6-3a) | +36.9 % decode, −15.1 % s/req; accept 98.79 % |
+| `--mtp 2`, no format (P6-3b) | 76.63 | 73.77 | 96.59 | 71.1 | −7.7 % vs mtp 1 |
+| `--parallel 4` vs `--parallel 4 STRATA_BATCH_MIN=4` (P6-4 vs P6-5) | 13.44 vs 13.14 (per slot) | 11.45 vs 11.35 | 98.11 vs 97.73 | – | no effect |
+
+- `--parallel 4` (P6-4, P7-3, P8-5): 12.8–13.4 tok/s per slot, aggregate 41.7–45.1 tok/s, 3.11–3.50 s per request. Shared delta 390.8–393.5 MiB, 7–9 MiB under the 400 gate.
+- `--parallel 8` and `16`: shared delta 474–1147 MiB (gate FAIL). Ungated P8 runs: par8 3.50 s/request, par16 3.65–4.61 s/request. All slower than par4 (3.15).
+- Remaining: ≥5 runs per row; λ 0.15 and 0.25 untested; KLD/PPL for λ untested.
+
 ### Decode and prefill (RustingStrata 1.6.1)
 
 Decode tok/s at context lengths 512, 4096 and 16384 tokens. One run per row, rerun session 2026-12-08 10:27 to 10:38. "6 experts" means `expert_used_count` 6; the model default is 8.
@@ -156,7 +176,7 @@ RustingStrata, 512-token chunks, 36 chunks. Single text set, one run per row, no
 | `--spec-type ngram-mod`, suffix, map-k4v under `response_format` | 48.99 to 49.22 vs 49.47 baseline | brak pomiaru | brak pomiaru | Flat. Acceptance not logged under grammar. Hypothesis | 730.4 to 731.3 |
 | `--draft-model` (dflash2) | 51.21 (-1.0 % vs 51.72) | 48.96 | 665.86 | Log says "registered candidate", which does not prove load or use. Diagnosis quoted from bench notes; source not read. Hypothesis | brak pomiaru |
 | `--chunk 512` (1.5.0 phase 1 decode, p10, prefill) | 55.16 (+6.7 %) | 54.48 | 418.18 | Offers/h -12.2 % in 1.5.0 phase 2 (604.52 vs 688.43 base). Prefill-drop mechanism not measured. Hypothesis | 604.52 (-12.2 %) |
-| `--parallel 4 / 8 / 16` | FAIL (no decode) | brak pomiaru | brak pomiaru | Fails: GPU shared-memory spill (404 MiB at 4; 620 to 745 MiB at 8 and 16). Measured failure; gate is 400 MiB | brak pomiaru |
+| `--parallel 4 / 8 / 16` (1.5.0) | FAIL (no decode) | brak pomiaru | brak pomiaru | Fails: GPU shared-memory spill (404 MiB at 4; 620 to 745 MiB at 8 and 16). Measured failure; gate is 400 MiB. 1.6.1: par4 passes the gate, par8/16 do not; see Parallel slots (P6–P8) | brak pomiaru |
 | `--fixed-experts` | 36.49 (-30.2 %) | brak pomiaru | 600.15 | Confirmed as a placement effect (hit rate 13.7 %), not routing | 564.60 (-18.0 %) |
 | `STRATA_PRELOAD=1` | 52.63 (+0.7 %) | brak pomiaru | 638.45 | Cold-start page-in theory; no disk measurement. Hypothesis | 727.95 (+5.7 %) |
 | `--kv turbo4` (tail-skip 1 + ngram, 1 run) | 72.16 | brak pomiaru | brak pomiaru | No gain: inside the tail-skip 1 + ngram spread (848.8 to 948.2). Field 96.97 %, valid 97.9 %. Single run | 914.47 |
@@ -180,7 +200,7 @@ RustingStrata, 512-token chunks, 36 chunks. Single text set, one run per row, no
 10. **Performance-counter (PDH) paths are localized.** Bench notes reported PDH failures on a non-English Windows locale. Use the English counter names, or the WMI or nvidia-smi equivalents. Unverified here: the PDH code was not in this run's sources.
 11. **`nvidia-smi` power limit shows [N/A].** `nvidia-smi --query-gpu power.limit` returns [N/A] on this driver. `nvidia-smi -q` shows the power limits.
 12. **GPU clock step between days.** The GPU ran at 2505 MHz SM clock in most 2026-12-08 runs, against 2610 MHz on the earlier day (-4 %). That step explains at most about 4 points of the 10 % to 30 % decode gaps.
-13. **`--parallel` turns off tail-skip, ngram and MTP.** Source: RustingStrata 1.6.1 `src/main.rs`. `main.rs:840-844`: with `parallel > 1` the tail-skip value is set to 0, and the message is "--tail-skip N and --parallel P: not supported together, running every expert". `main.rs:883-885`: the ngram drafter is created only when `self.parallel <= 1`; this block prints nothing. `main.rs:1182-1185`: `--parallel P` with `--mtp N > 0` prints "not supported together, decoding without MTP drafts". A `--parallel` run therefore has no tail-skip, no ngram and no MTP. Measured `--parallel` runs fail (GPU shared-memory spill, see What did not help).
+13. **`--parallel` turns off tail-skip, ngram and MTP.** Source: RustingStrata 1.6.1 `src/main.rs`. `main.rs:840-844`: with `parallel > 1` the tail-skip value is set to 0, and the message is "--tail-skip N and --parallel P: not supported together, running every expert". `main.rs:883-885`: the ngram drafter is created only when `self.parallel <= 1`; this block prints nothing. `main.rs:1182-1185`: `--parallel P` with `--mtp N > 0` prints "not supported together, decoding without MTP drafts". A `--parallel` run therefore has no tail-skip, no ngram and no MTP. Measured 1.6.1 `--parallel 4` runs pass the spill gate (shared delta 390.8 to 393.5 MiB vs gate 400). `--parallel 8` and `16` fail it or run ungated with heavier spill (see Parallel slots, P6–P8).
 
 ## Open questions
 

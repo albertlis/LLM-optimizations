@@ -19,7 +19,12 @@ Jedna linia na metodę. Co mierzyć = minimalny pomiar przed decyzją. Wszystkie
 - **asym expert quant** — mierzyć: field % i json % oraz decode med przy różnej kwantyzacji eksperta; VRAM peak.
 - **REAP pruning** — mierzyć: field % i PPL vs base (metoda PPL jak w expert-count.md) oraz decode med.
 - **GGUF reorder** — mierzyć: decode med i prefill tok/s na tym samym modelu po przeorganizowaniu; czas ładowania.
-- **cache-aware routing bias** — mierzyć: expert hit % i field % przy lambda 0.15 i 0.25 vs baseline (szczegóły: cache-aware-routing.md).
-- **MTP single-stream recheck na Qwen4** — mierzyć: MTP ON vs OFF, single stream, >= 5 przebiegów, accept %, decode med (szczegóły: mtp.md).
-- **--fast-cpu z --gpu A/B** — mierzyć: decode med i field % z `--fast-cpu` vs bez, w trybie `--gpu`. Źródło: REPORT §7 (komenda z --fast-cpu) i §8; w 1.6.1 nie ma wiersza bez --fast-cpu.
-- **--parallel 1 vs 4 z STRATA_BATCH_MIN** — mierzyć: decode per request i agregat tok/s, prefill, shared memory (spill); szczegóły w parallel.md. Źródło USAGE.md:440 (brief) nie znalezione w bieżącym grep.
+- **cache-aware routing bias** — mierzyć: expert hit % i field % przy lambda 0.15 i 0.25 vs baseline (szczegóły: cache-aware-routing.md). Częściowo (P6-2, λ 0.2, 1 przebieg, RS 1.6.1): hit 72.6 → 88.7 %, field 98.11 → 96.97 %, decode +3.5 % (w szumie). Do zrobienia: ≥5 przebiegów, λ 0.15 i 0.25, KLD/PPL.
+- **MTP single-stream recheck na Qwen4** — mierzyć: MTP ON vs OFF, single stream, >= 5 przebiegów, accept %, decode med (szczegóły: mtp.md). Częściowo (P6-3a vs P6-3cn, prompt stary, bez formatu, 1 przebieg): 83.02 vs 60.65 tok/s, accept 98.79 %. Brak ≥5 przebiegów i brak spec-off na prompcie v8.
+- **--fast-cpu z --gpu A/B** — mierzyć: decode med i field % z `--fast-cpu` vs bez, w trybie `--gpu`. Źródło: REPORT §7 (komenda z --fast-cpu) i §8; w 1.6.1 nie ma wiersza bez --fast-cpu. Częściowo (P6-8 bez flagi vs P6-0 z flagą, `--gpu`, 1 przebieg): 56.55 vs 53.98 tok/s, w szumie. Pozostaje: „Without --gpu” (USAGE.md:157).
+- **--parallel 1 vs 4 z STRATA_BATCH_MIN** — mierzyć: decode per request i agregat tok/s, prefill, shared memory (spill); szczegóły w parallel.md. Źródło USAGE.md:440 (brief) nie znalezione w bieżącym grep. Częściowo (P6-5 vs P6-4): 13.14 vs 13.44 tok/s na slot, bez efektu (1 przebieg).
+- **MTP / dflash / ngram przy --parallel >1** — blokada w kodzie (src/gpu_model.rs:1589 `mtp.is_none()`; src/main.rs:858, 883). Patch per slot: szacunek autora (VERIFY.md:37), niezmierzony.
+- **Spekulacja na v8, par1** — nospec vs ngram-mod vs mtp1 na prompcie v8 bez formatu; dziś tylko mtp1 (P7-1, P7-2). ≥5 przebiegów.
+- **par8 / par16 bez spill** — wyniki P8 mają spill 474–1147 MiB (bramka wyłączona). Czysty pomiar wymaga zmiany ctx/KV/marginesu.
+- **Przyczyna ~2.5 s/zapytanie przy --parallel 4** — niewyjaśniona (VERIFY.md:40).
+- **vram-margin 1024** — efekt niejednoznaczny: P6-9 vs P6-0 +10.2 % decode; P7-2 vs P7-1 −1.6 % decode, −3.6 % s/req. Hit spada 72.6 → 66.7 %. ≥5 przebiegów.
