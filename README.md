@@ -69,6 +69,10 @@ Source: [docs/results/rtx4060-laptop-qwen4-35b-basalt-vs-rs182.md](docs/results/
 - Depth (n=1 per depth, `nvfp4`): decode 80.21 tok/s at about 8k nominal context, 72.72 tok/s at 96k nominal (report, TL;DR).
 - RS 1.8.2 was not measured in the 2026-12-14 run. Older 2026-12-11 comparison is in the same report.
 
+## 🖥️ OTHER HARDWARE
+
+- [Tesla V100 (SM70) — vLLM/ReVolta MoE serving](V100-vLLM-ReVolta.md)
+
 ## Documentation map
 
 ### Current
