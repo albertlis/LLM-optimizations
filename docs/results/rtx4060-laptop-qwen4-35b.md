@@ -1,5 +1,7 @@
 # Qwen4-35B-A3B on a laptop RTX 4060 8 GB: results, winners and gotchas
 
+> **Current (2026-12-14):** the laptop recommendation is now Basalt ada.6 + Qwen4-35B-A3B NVFP4, see [rtx4060-laptop-qwen4-35b-basalt-vs-rs182.md](rtx4060-laptop-qwen4-35b-basalt-vs-rs182.md). This document covers RustingStrata 1.6.1 only and is kept as the RS history.
+
 Community run on a laptop, not the reference machine. Model: Qwen4-35B-A3B UD-Q4_K_M (two GGUF shards, 32.8 GiB), which is larger than the 32 GB of system RAM, so it is memory-mapped.
 Almost every number comes from a single run. The same configuration moved by up to about 30 % between runs, so treat differences under about 10 % as noise.
 
